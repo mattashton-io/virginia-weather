@@ -67,34 +67,29 @@ def get_weather(location: str):
     except Exception as e:
         return f"Error querying air quality data: {str(e)}"
 
+def get_current_conditions(location: str):
+    """Helper to get current weather conditions from Google Weather API"""
+    api_key = get_maps_api_key()
+    lat, lng, formatted_address = geocode_location(location, api_key)
+    
+    url = f"https://weather.googleapis.com/v1/currentConditions?key={api_key}&location={lat},{lng}&unitsSystem=IMPERIAL"
+        
+    response = requests.get(url).json()
+
+    if "error" in response:
+        raise Exception(f"Weather API error: {response.get('error', {}).get('message', 'Unknown error')}")
+    
+    # Add formatted address to the response for UI use
+    response['location'] = formatted_address
+    return response
+
 @mcp.tool("get_temperature")
 def get_temperature(location: str):
-    """Query current temperature using Google Weather API"""
+    """Query current temperature using Google Weather API. Returns the full currentConditions object."""
     try:
-        api_key = get_maps_api_key()
-        lat, lng, formatted_address = geocode_location(location, api_key)
-
-        url = "https://weather.googleapis.com/v1/currentConditions"
-        params = {
-            "key": api_key,
-            "location": f"{lat},{lng}",
-            "units": "imperial" 
-        }
-        
-        response = requests.get(url, params=params).json()
-        print("Temp = ", response)
-        if "error" in response:
-            return f"Weather API error: {response['error']['message']}"
-            
-        return {
-            "location": formatted_address,
-            "temperature": response.get('currentConditions', {}).get('temperature'),
-            "feels_like": response.get('currentConditions', {}).get('feelsLike'),
-            "unit": "F",
-            "weather_code": response.get('currentConditions', {}).get('iconCode')
-        }
+        return get_current_conditions(location)
     except Exception as e:
-        return f"Error querying temperature: {str(e)}"
+        return {"error": str(e)}
 
 @mcp.tool("get_pollen")
 def get_pollen(location: str):
@@ -118,32 +113,11 @@ def get_pollen(location: str):
 
 @mcp.tool("get_uv")
 def get_uv(location: str):
-    """Query UV index using Google Weather API"""
+    """Query UV index using Google Weather API. Returns the full currentConditions object."""
     try:
-        api_key = get_maps_api_key()
-        lat, lng, formatted_address = geocode_location(location, api_key)
-        
-        url = "https://weather.googleapis.com/v1/currentConditions"
-        params = {
-            "key": api_key,
-            "location": f"{lat},{lng}"
-        }
-        
-        response = requests.get(url, params=params).json()
-        print("UV = ",response)
-
-        if "error" in response:
-            return f"Weather API error: {response['error']['message']}"
-
-        uv_index = response.get('currentConditions', {}).get('uvIndex')
-            
-        return {
-            "location": formatted_address,
-            "uv_index": uv_index,
-            "risk_level": get_uv_risk_level(uv_index)
-        }
+        return get_current_conditions(location)
     except Exception as e:
-        return f"Error querying UV data: {str(e)}"
+        return {"error": str(e)}
 
 def get_uv_risk_level(uv_index):
     if uv_index is None: return "Unknown"

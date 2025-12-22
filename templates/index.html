@@ -185,14 +185,25 @@
                 .then(data => {
                     const tempDetails = document.getElementById('temperature-details');
                     if (data.error) {
-                         tempDetails.textContent = 'Error: ' + data.error;
+                        tempDetails.textContent = 'Error: ' + data.error;
+                    } else if (data.temperature) {
+                        const temp = data.temperature;
+                        const feelsLike = data.feelsLikeTemperature;
+                        const condition = data.weatherCondition.description.text;
+
+                        tempDetails.innerHTML = `
+                            <div class="text-2xl font-bold">${Math.round(temp.degrees)}°${temp.unit.charAt(0)}</div>
+                            <div class="text-sm">Feels like: ${Math.round(feelsLike.degrees)}°</div>
+                            <div class="text-sm capitalize">${condition}</div>
+                        `;
                     } else {
-                         // Expecting {temperature: X, unit: 'C/F', description: '...'}
-                         tempDetails.innerHTML = `<div><strong>Current:</strong> ${data.temperature}°${data.unit}</div>
-                         <div class="text-sm">Feels like: ${data.feels_like}°${data.unit}</div>`;
+                        tempDetails.textContent = 'Data unavailable.';
                     }
                 })
-                .catch(err => document.getElementById('temperature-details').textContent = 'Failed to load.');
+                .catch(err => {
+                    console.error('Error fetching temperature:', err);
+                    document.getElementById('temperature-details').textContent = 'Failed to load.';
+                });
 
             // Fetch Pollen
             fetch('/get_pollen')
@@ -230,15 +241,34 @@
             fetch('/get_uv')
                 .then(response => response.json())
                 .then(data => {
-                     const uvDetails = document.getElementById('uv-details');
-                     if (data.error) {
-                         uvDetails.textContent = 'Error: ' + data.error;
-                     } else {
-                         uvDetails.innerHTML = `<div><strong>Index:</strong> ${data.uv_index}</div><div>Risk: ${data.risk_level}</div>`;
-                     }
+                    const uvDetails = document.getElementById('uv-details');
+                    if (data.error) {
+                        uvDetails.textContent = 'Error: ' + data.error;
+                    } else if (typeof data.uvIndex !== 'undefined') {
+                        const uvIndex = data.uvIndex;
+                        const riskLevel = getUvRiskLevel(uvIndex);
+                        uvDetails.innerHTML = `
+                            <div class="text-2xl font-bold">${uvIndex}</div>
+                            <div class="text-sm">${riskLevel}</div>
+                        `;
+                    } else {
+                        uvDetails.textContent = 'Data unavailable.';
+                    }
                 })
-                .catch(err => document.getElementById('uv-details').textContent = 'Failed to load.');
+                .catch(err => {
+                    console.error('Error fetching UV index:', err);
+                    document.getElementById('uv-details').textContent = 'Failed to load.';
+                });
         });
+
+        function getUvRiskLevel(uvIndex) {
+            if (uvIndex === null || typeof uvIndex === 'undefined') return "Unknown";
+            if (uvIndex <= 2) return "Low";
+            if (uvIndex <= 5) return "Moderate";
+            if (uvIndex <= 7) return "High";
+            if (uvIndex <= 10) return "Very High";
+            return "Extreme";
+        }
 
         // Check for saved theme preference or use system preference
         if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
