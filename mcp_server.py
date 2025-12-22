@@ -1,16 +1,21 @@
 from fastmcp import FastMCP
 import requests
+import google.generativeai as genai
 from google.cloud import secretmanager
 
 mcp = FastMCP("test_mcp")
 
-def get_api_key(secret_id):
-    """Fetch the Google Maps API key from Secret Manager"""
+def get_secret(secret_name):
+    """Fetch a secret from Secret Manager"""
     client = secretmanager.SecretManagerServiceClient()
-    # Using the project ID from app.py
-    name = "projects/396631018769/secrets/stay-classy-sd-v2-weather/versions/latest"
-    response = client.access_secret_version(request={"name": name})
+    response = client.access_secret_version(request={"name": secret_name})
     return response.payload.data.decode("UTF-8")
+
+def get_maps_api_key():
+    return get_secret("projects/396631018769/secrets/stay-classy-sd-v2-weather/versions/latest")
+
+def get_gemini_api_key():
+    return get_secret("projects/396631018769/secrets/optics-app-gemini/versions/latest")
 
 @mcp.tool("test_func")
 def test_func():
@@ -38,11 +43,10 @@ def geocode_location(location: str, api_key: str):
 def get_weather(location: str):
     """Query the Air Quality for a specific location using Google Maps Air Quality API"""
     try:
-        api_key = get_api_key("stay-classy-sd-v2-secrets-geocoding") 
+        api_key = get_maps_api_key()
         lat, lng, formatted_address = geocode_location(location, api_key)
         
         # Query Air Quality API
-        api_key = get_api_key("stay-classy-sd-v2-weather")
         aq_url = f"https://airquality.googleapis.com/v1/currentConditions:lookup?key={api_key}"
         payload = {
             "location": {
@@ -65,26 +69,29 @@ def get_weather(location: str):
 
 @mcp.tool("get_temperature")
 def get_temperature(location: str):
-    """Query current temperature for a specific location using Open-Meteo"""
+    """Query current temperature using Google Weather API"""
     try:
-        api_key = get_api_key() # Still needed for geocoding
+        api_key = get_maps_api_key()
         lat, lng, formatted_address = geocode_location(location, api_key)
+
+        url = "https://weather.googleapis.com/v1/currentConditions"
+        params = {
+            "key": api_key,
+            "location": f"{lat},{lng}",
+            "units": "imperial" 
+        }
         
-        # Open-Meteo API (Free, no key needed)
-        # Using Fahrenheit as it's US (Virginia)
-        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}&current=temperature_2m,apparent_temperature,weather_code&temperature_unit=fahrenheit"
-        resp = requests.get(url).json()
-        
-        if 'error' in resp:
-            return f"Error from weather provider: {resp.get('reason')}"
+        response = requests.get(url, params=params).json()
+        print("Temp = ", response)
+        if "error" in response:
+            return f"Weather API error: {response['error']['message']}"
             
-        current = resp.get('current', {})
         return {
             "location": formatted_address,
-            "temperature": current.get('temperature_2m'),
-            "feels_like": current.get('apparent_temperature'),
+            "temperature": response.get('currentConditions', {}).get('temperature'),
+            "feels_like": response.get('currentConditions', {}).get('feelsLike'),
             "unit": "F",
-            "weather_code": current.get('weather_code')
+            "weather_code": response.get('currentConditions', {}).get('iconCode')
         }
     except Exception as e:
         return f"Error querying temperature: {str(e)}"
@@ -93,14 +100,13 @@ def get_temperature(location: str):
 def get_pollen(location: str):
     """Query pollen count using Google Pollen API""" 
     try:
-        api_key = get_api_key("weather-secrets-pollen-api")
+        api_key = get_maps_api_key()
         lat, lng, formatted_address = geocode_location(location, api_key)
-        print("lat:" + str(lat) + "\nlng: " + str(lng))
-
+        
         # Google Pollen API
         url = f"https://pollen.googleapis.com/v1/forecast:lookup?key={api_key}&location.latitude={lat}&location.longitude={lng}&days=1"
         resp = requests.get(url).json()
-        print("resp: " , resp)
+        print("Pollen = ", resp)
         # If Google Pollen API is not enabled or fails, might return error.
         # But assuming it works since we have the key.
         return {
@@ -112,20 +118,29 @@ def get_pollen(location: str):
 
 @mcp.tool("get_uv")
 def get_uv(location: str):
-    """Query UV index using Open-Meteo (as proxy for Solar data request)"""
+    """Query UV index using Google Weather API"""
     try:
-        api_key = get_api_key()
+        api_key = get_maps_api_key()
         lat, lng, formatted_address = geocode_location(location, api_key)
         
-        # Open-Meteo for UV
-        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}&current=uv_index&daily=uv_index_max"
-        resp = requests.get(url).json()
+        url = "https://weather.googleapis.com/v1/currentConditions"
+        params = {
+            "key": api_key,
+            "location": f"{lat},{lng}"
+        }
         
-        current = resp.get('current', {})
+        response = requests.get(url, params=params).json()
+        print("UV = ",response)
+
+        if "error" in response:
+            return f"Weather API error: {response['error']['message']}"
+
+        uv_index = response.get('currentConditions', {}).get('uvIndex')
+            
         return {
             "location": formatted_address,
-            "uv_index": current.get('uv_index'),
-            "risk_level": get_uv_risk_level(current.get('uv_index', 0))
+            "uv_index": uv_index,
+            "risk_level": get_uv_risk_level(uv_index)
         }
     except Exception as e:
         return f"Error querying UV data: {str(e)}"

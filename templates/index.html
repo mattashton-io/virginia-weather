@@ -198,28 +198,33 @@
             fetch('/get_pollen')
                 .then(response => response.json())
                 .then(data => {
-                     const pollenDetails = document.getElementById('pollen-details');
-                     if (data.error) {
-                         pollenDetails.textContent = 'Error: ' + data.error;
-                     } else {
-                         // Google Pollen API structure: { dailyInfo: [ { pollenTypeInfo: [...] } ] }
-                         if (data.pollen_data && data.pollen_data.dailyInfo && data.pollen_data.dailyInfo.length > 0) {
-                             const today = data.pollen_data.dailyInfo[0];
-                             let pText = '';
-                             if (today.pollenTypeInfo) {
-                                 today.pollenTypeInfo.forEach(p => {
-                                     // indexInfo: { value, category, ... }
-                                     pText += `<div><strong>${p.displayName}:</strong> ${p.indexInfo.category}</div>`;
-                                 });
-                             }
-                             // Also plantInfo might be available
-                             pollenDetails.innerHTML = pText || 'No pollen data.';
-                         } else {
-                             pollenDetails.textContent = 'No pollen data available.';
-                         }
-                     }
+                    const pollenDetails = document.getElementById('pollen-details');
+                    if (data.error) {
+                        pollenDetails.textContent = 'Error: ' + data.error;
+                    } else if (data.pollen_data && data.pollen_data.dailyInfo && data.pollen_data.dailyInfo.length > 0) {
+                        const today = data.pollen_data.dailyInfo[0];
+                        let html = '';
+
+                        if (today.pollenTypeInfo && today.pollenTypeInfo.length > 0) {
+                            const types = today.pollenTypeInfo.map(p => p.displayName).join(', ');
+                            html += `<div class="mb-2"><strong>Types:</strong> ${types}</div>`;
+                        }
+
+                        if (today.plantInfo && today.plantInfo.length > 0) {
+                            const plants = today.plantInfo.map(p => p.displayName).join(', ');
+                            html += `<div class="text-sm"><strong>Sources:</strong> ${plants}</div>`;
+                        }
+                        
+                        pollenDetails.innerHTML = html || 'No specific pollen data for today.';
+
+                    } else {
+                        pollenDetails.textContent = 'Pollen data is currently unavailable.';
+                    }
                 })
-                .catch(err => document.getElementById('pollen-details').textContent = 'Failed to load.');
+                .catch(err => {
+                    console.error('Error fetching pollen:', err);
+                    document.getElementById('pollen-details').textContent = 'Failed to load.';
+                });
 
             // Fetch UV
             fetch('/get_uv')
