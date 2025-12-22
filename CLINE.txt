@@ -1,0 +1,7 @@
+Make the following changes in my "~/Documents/pyTutoring/ryan-sessions/virginia-weather" directory:
+
+- DO NOT USE google-generativeai (it is deprecated). INSTEAD USE google-genai
+- Switch the color scheme to something more akin to Commonwealth of Virginia websites (or use state flag as reference for color scheme)  - use open color for guidance: https://yeun.github.io/open-color/ 
+- Switch UI text to reflect Commonwealth of Virginia Weather
+
+- In addition to air quality, we also want  agent widgets for: current temperature, pollen count, and UV index (solar API)
