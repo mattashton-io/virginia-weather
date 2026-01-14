@@ -1,7 +1,8 @@
 from fastmcp import FastMCP
 import requests
+import json
 import google.generativeai as genai
-from google.cloud import secretmanager
+from google.cloud import secretmanager, bigquery
 
 mcp = FastMCP("test_mcp")
 
@@ -57,7 +58,7 @@ def get_weather(location: str):
         
         headers = {"Content-Type": "application/json"}
         weather_resp = requests.post(aq_url, json=payload, headers=headers).json()
-        
+        print("Air Quality = ", weather_resp)
         return {
             "location": formatted_address,
             "coordinates": {"lat": lat, "lng": lng},
@@ -72,22 +73,29 @@ def get_current_conditions(location: str):
     api_key = get_maps_api_key()
     lat, lng, formatted_address = geocode_location(location, api_key)
     
-    url = f"https://weather.googleapis.com/v1/currentConditions?key={api_key}&location={lat},{lng}&unitsSystem=IMPERIAL"
-        
-    response = requests.get(url).json()
+    url = f"https://weather.googleapis.com/v1/currentConditions:lookup?key={api_key}&location.latitude={lat}&location.longitude={lng}"
+    resp_obj = requests.get(url)
+    
+    try:
+        response = resp_obj.json()
+    except Exception as e:
+        raise Exception(f"Failed to parse weather JSON: {str(e)}. Raw: {resp_obj.text[:100]}")
 
     if "error" in response:
         raise Exception(f"Weather API error: {response.get('error', {}).get('message', 'Unknown error')}")
     
-    # Add formatted address to the response for UI use
-    response['location'] = formatted_address
-    return response
+    return formatted_address, response
 
 @mcp.tool("get_temperature")
 def get_temperature(location: str):
-    """Query current temperature using Google Weather API. Returns the full currentConditions object."""
+    """Query current temperature using Google Weather API."""
     try:
-        return get_current_conditions(location)
+        formatted_address, conditions = get_current_conditions(location)
+        print("Temperature = ", conditions)
+        return {
+            "location": formatted_address,
+            "temp_data": conditions
+        }
     except Exception as e:
         return {"error": str(e)}
 
@@ -113,9 +121,14 @@ def get_pollen(location: str):
 
 @mcp.tool("get_uv")
 def get_uv(location: str):
-    """Query UV index using Google Weather API. Returns the full currentConditions object."""
+    """Query UV index using Google Weather API."""
     try:
-        return get_current_conditions(location)
+        formatted_address, conditions = get_current_conditions(location)
+        print("UV = ", conditions)
+        return {
+            "location": formatted_address,
+            "uv_data": conditions
+        }
     except Exception as e:
         return {"error": str(e)}
 
@@ -126,6 +139,49 @@ def get_uv_risk_level(uv_index):
     if uv_index <= 7: return "High"
     if uv_index <= 10: return "Very High"
     return "Extreme"
+
+@mcp.tool("get_forecast")
+def get_forecast(location: str):
+    """Query weather forecast from BigQuery weathernext_2 dataset for a location."""
+    try:
+        api_key = get_maps_api_key()
+        lat, lng, formatted_address = geocode_location(location, api_key)
+        
+        client = bigquery.Client()
+        
+        # Query to find the latest forecast for the location
+        # Table name refined based on user feedback
+        table_name = "pytutoring-dev.weathernext_2.weathernext_2_0_0"
+        query = f"""
+        SELECT
+            t2.time AS forecast_time,
+            e.`2m_temperature` - 273.15 AS temperature_c
+        FROM
+            `{table_name}` AS t1, 
+            t1.forecast as t2, 
+            UNNEST(t2.ensemble) as e
+        WHERE ST_INTERSECTS(t1.geography_polygon, ST_GEOGPOINT({lng}, {lat}))
+          AND t1.init_time = (SELECT MAX(init_time) FROM `{table_name}`)
+        ORDER BY t2.time
+        LIMIT 24
+        """
+        
+        query_job = client.query(query)
+        results = query_job.result()
+        
+        forecast_data = []
+        for row in results:
+            forecast_data.append({
+                "time": row.forecast_time.isoformat(),
+                "temp": round(row.temperature_c, 1)
+            })
+            
+        return {
+            "location": formatted_address,
+            "forecast": forecast_data
+        }
+    except Exception as e:
+        return {"error": f"BigQuery error: {str(e)}"}
 
 if __name__ == "__main__":
     mcp.run(transport="http")

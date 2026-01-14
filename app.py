@@ -14,7 +14,8 @@ client = secretmanager.SecretManagerServiceClient()
 
 # Build the resource name of the secret version.
 name = "projects/396631018769/secrets/optics-app-gemini/versions/latest"
-
+weathernext_bq_dataset = "pytutoring-dev.weathernext_2"
+weathernext_bq_table = "pytutoring-dev.weathernext_2.weathernext_2_0_0"
 # Access the secret version.
 response = client.access_secret_version(request={"name": name})
 
@@ -95,6 +96,14 @@ def get_pollen():
 def get_uv():
     try:
         result = asyncio.run(call_mcp_tool("get_uv", {"location": DEFAULT_LOCATION}))
+        return parse_mcp_result(result)
+    except Exception as e:
+        return jsonify({'error': str(e)})
+
+@app.route('/get_forecast')
+def get_forecast():
+    try:
+        result = asyncio.run(call_mcp_tool("get_forecast", {"location": DEFAULT_LOCATION}))
         return parse_mcp_result(result)
     except Exception as e:
         return jsonify({'error': str(e)})
