@@ -149,21 +149,24 @@ def get_forecast(location: str):
         
         client = bigquery.Client()
         
-        # Query to find the latest forecast for the location
-        # Table name refined based on user feedback
-        table_name = "pytutoring-dev.weathernext_2.weathernext_2_0_0"
+        # Create a small bounding box (approx 1km) to optimize spatial join
+        delta = 0.01 # ~ ±1km
+        poly_wkt = f"POLYGON(({lng-delta} {lat-delta}, {lng+delta} {lat-delta}, {lng+delta} {lat+delta}, {lng-delta} {lat+delta}, {lng-delta} {lat-delta}))"
+        
+        table_id = "pytutoring-dev.weathernext_2.weathernext_2_0_0"
         query = f"""
         SELECT
-            t2.time AS forecast_time,
-            e.`2m_temperature` - 273.15 AS temperature_c
+            t1.geography_polygon,
+            t2.time AS time,
+            e_id,
+            e.`2m_temperature`,
         FROM
-            `{table_name}` AS t1, 
+            `{table_id}` AS t1, 
             t1.forecast as t2, 
-            UNNEST(t2.ensemble) as e
-        WHERE ST_INTERSECTS(t1.geography_polygon, ST_GEOGPOINT({lng}, {lat}))
-          AND t1.init_time = (SELECT MAX(init_time) FROM `{table_name}`)
+            UNNEST(t2.ensemble) as e WITH OFFSET as e_id
+        WHERE ST_INTERSECTS(t1.geography_polygon, ST_GEOGFROMTEXT('{poly_wkt}'))
+          AND t1.init_time = TIMESTAMP('2025-10-03 00:00:00 UTC') 
         ORDER BY t2.time
-        LIMIT 24
         """
         
         query_job = client.query(query)
@@ -171,9 +174,11 @@ def get_forecast(location: str):
         
         forecast_data = []
         for row in results:
+            # Convert Kelvin to Fahrenheit for consistency with project style
+            temp_f = round((row['2m_temperature'] - 273.15) * 9/5 + 32, 1)
             forecast_data.append({
-                "time": row.forecast_time.isoformat(),
-                "temp": round(row.temperature_c, 1)
+                "time": row.time.isoformat() if hasattr(row.time, 'isoformat') else str(row.time),
+                "temp": temp_f
             })
             
         return {
